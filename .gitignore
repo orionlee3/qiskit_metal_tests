@@ -13,3 +13,5 @@
 *.pyaedt/
 # HFSS result tables and plots written by the notebooks
 hfss_results/
+# Superseded Purcell readout layouts (kept locally, not tracked)
+five_plus_four/readout_purcell_800mhz_v4.gds
