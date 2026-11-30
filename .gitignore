@@ -11,3 +11,5 @@
 *.aedb/ 
 *asol 
 *.pyaedt/
+# HFSS result tables and plots written by the notebooks
+hfss_results/
