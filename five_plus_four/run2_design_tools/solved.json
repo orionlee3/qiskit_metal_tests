@@ -1,0 +1,21 @@
+{
+ "pitch": 0.75,
+ "ins0": 86.1,
+ "ins1": 83.7,
+ "qarm": [
+  37.9,
+  41.3,
+  44.4
+ ],
+ "cbar": [
+  24.85,
+  28.3
+ ],
+ "cal_ec_q": 0.9358108613334555,
+ "cal_ec_tc": 0.9291294305285593,
+ "cal_g": 0.8873325631834956,
+ "cal_gd": 0.5149754078814011,
+ "pitch_note": "The pitch stays 0.75 mm: the wider arms raise the direct qubit-qubit coupling on their own, to ~3.17 MHz in the model (3.06 / 3.23 MHz in the first run), so the chain does not need to shrink.",
+ "cal_ej_q": 1.0310631241066865,
+ "cal_ej_tc": 1.0362335439214594
+}
