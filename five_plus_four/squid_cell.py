@@ -132,6 +132,7 @@ def squid_geometry(
     loop_width_um=10.0,
     loop_length_um=5.0,
     metal_margin_um=0.2,
+    loop_shift_um=0.0,
     name="",
 ):
     """Shapes of one symmetric SQUID with fingers finger_um wide spanning gap_um.
@@ -148,6 +149,11 @@ def squid_geometry(
         loop_width_um, loop_length_um: inside size of the loop (across, along)
         metal_margin_um: base metal kept beyond the claw's SE (SE.MET.O.4
             needs 0.1 um)
+        loop_shift_um: moves the loop and junctions this far toward the
+            island (the claws stay on their metal edges): the ground leads get
+            this much longer and the island lead this much shorter. At 0 the
+            ground bar sits 3 um from the ground edge, a narrow slot with sharp
+            corners between the ground claws.
 
     Returns:
         dict: nets {"island", "ground"} as shapely polygons, devices (the
@@ -182,7 +188,10 @@ def squid_geometry(
     head = box(fx0 - metal_margin_um, fy0 - metal_margin_um, 0, fy1 + metal_margin_um)
     keyhole = claw["footprint"].difference(claw["m1"])
 
-    bar_g = (round(x_ground - lead_start - 2 * w, 6), round(x_ground - lead_start - w, 6))
+    if loop_shift_um < 0 or abs(on_grid(loop_shift_um) - loop_shift_um) > _EPS:
+        raise ValueError(f"{name}: loop_shift_um {loop_shift_um} must be >= 0 and on the 5 nm grid")
+    bar_g = (round(x_ground - lead_start - 2 * w - loop_shift_um, 6),
+             round(x_ground - lead_start - w - loop_shift_um, 6))
     bar_i = (round(bar_g[0] - loop_length_um - w, 6), round(bar_g[0] - loop_length_um, 6))
     if bar_i[0] < x_island + lead_start - _EPS:
         raise ValueError(f"{name}: a {gap_um:.2f} um gap is too short for the loop")

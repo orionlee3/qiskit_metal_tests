@@ -26,6 +26,8 @@ can attach to the ``flux_line`` pin in exactly the same way.
 from qiskit_metal import Dict, draw
 from qiskit_metal.qlibrary.core import QComponent
 
+from flux_t import flux_t_options, one_sided_flux_t
+
 
 class TransmonHCoupler(QComponent):
     """I-beam ("sideways H") grounded transmon coupler with a flux line.
@@ -110,8 +112,23 @@ class TransmonHCoupler(QComponent):
         )
 
     def make_flux_line(self):
-        """Symmetric T flux line under the SQUID (same as TransmonCrossFL)."""
+        """Flux line under the SQUID: the one-sided T of flux_t.py, or with
+        fl_options t_one_sided False, the symmetric T of TransmonCrossFL."""
         p = self.p
+        opts = flux_t_options(self)
+        if opts["t_one_sided"]:
+            y_bar = -(self._outer_half_height() + p.pocket_gap + opts["t_inductive_gap"]
+                      + opts["t_width"] / 2 + opts["t_gap"])
+            metal, etch, pin = one_sided_flux_t(opts, y_bar)
+            parts = draw.translate(draw.rotate([metal, etch, draw.LineString(pin)], p.orientation,
+                                               origin=(0, 0)), p.pos_x, p.pos_y)
+            metal, etch, pin = parts
+            self.add_qgeometry("poly", dict(flux_t=metal), chip=p.chip, layer=p.layer)
+            self.add_qgeometry("poly", dict(flux_t_etch=etch), subtract=True, chip=p.chip,
+                               layer=p.layer)
+            self.add_pin("flux_line", points=list(pin.coords), width=opts["t_end_width"],
+                         gap=opts["t_end_gap"], input_as_norm=True)
+            return
         pf = p.fl_options
 
         h_line = draw.LineString([(-pf.t_top / 2, 0), (pf.t_top / 2, 0)])
