@@ -6,6 +6,9 @@
 *.pyc
 *.pdf
 
+HANDOFF_run2.md
+design_status_2026-11-25.md
+
 # results and temp folders 
 *.aedtresults/ 
 *.aedb/ 

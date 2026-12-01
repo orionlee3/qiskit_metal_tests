@@ -27,8 +27,48 @@ from shapely.ops import unary_union
 EPS0_F_PER_UM = 8.854e-18
 
 
+def _fillet_corner(start, corner, end, radius, points):
+    """Arc points replacing one corner of a path, as Metal's renderers draw it,
+    or None if the corner cannot take the radius (straight or reversed)."""
+    u1 = (start - corner) / np.linalg.norm(start - corner)
+    u2 = (end - corner) / np.linalg.norm(end - corner)
+    half = np.arccos(np.clip(u1 @ u2, -1.0, 1.0)) / 2  # half the corner's interior angle
+    if half < 1e-9 or np.pi / 2 - half < 1e-9:
+        return None
+    tangent = radius / np.tan(half)  # corner to where the arc meets each segment
+    bisector = (u1 + u2) / np.linalg.norm(u1 + u2)
+    centre = corner + bisector * radius / np.sin(half)
+    t1, t2 = corner + u1 * tangent, corner + u2 * tangent
+    a1 = np.arctan2(*(t1 - centre)[::-1])
+    a2 = np.arctan2(*(t2 - centre)[::-1])
+    sweep = (a2 - a1 + np.pi) % (2 * np.pi) - np.pi  # the short way round
+    angles = a1 + sweep * np.linspace(0, 1, points)
+    return centre + radius * np.column_stack([np.cos(angles), np.sin(angles)])
+
+
+def fillet_path(line, radius, precision=9, points=32):
+    """A path's centreline with its corners rounded to the fillet radius (mm).
+    Metal stores routes unrounded, with the radius in the path table's fillet
+    column, and only its renderers round them; its route lengths already
+    allow for the rounding. Corners too close to their neighbours for the
+    radius are left sharp, as Metal's renderers leave them."""
+    from qiskit_metal.toolbox_python.utility_functions import bad_fillet_idxs
+
+    coords = np.asarray(line.coords)
+    if not radius or np.isnan(radius) or len(coords) <= 2:
+        return line
+    skip = set(bad_fillet_idxs(list(map(tuple, coords)), radius, precision))
+    out = [coords[0]]
+    for i in range(1, len(coords) - 1):
+        arc = None if i in skip else _fillet_corner(coords[i - 1], coords[i], coords[i + 1], radius, points)
+        out.extend([coords[i]] if arc is None else arc)
+    out.append(coords[-1])
+    return shapely.LineString(out)
+
+
 def metal_geometry(design, window_mm):
-    """Shapely geometry of the metal in the window (x0, x1, y0, y1), in mm."""
+    """Shapely geometry of the metal in the window (x0, x1, y0, y1), in mm.
+    Routes are drawn with their fillets, as in HFSS and Metal's own GDS."""
     x0, x1, y0, y1 = window_mm
     etch, metal = [], []
     for table_name, table in design.qgeometry.tables.items():
@@ -37,7 +77,8 @@ def metal_geometry(design, window_mm):
         for _, row in table.iterrows():
             geom = row.geometry
             if table_name == "path":
-                geom = geom.buffer(row.width / 2, cap_style=2, join_style=2)
+                radius = float(row["fillet"]) if "fillet" in row and row["fillet"] is not None else 0.0
+                geom = fillet_path(geom, radius).buffer(row.width / 2, cap_style=2, join_style=2)
             (etch if bool(row["subtract"]) else metal).append(geom)
     win = box(x0, y0, x1, y1)
     return unary_union(
