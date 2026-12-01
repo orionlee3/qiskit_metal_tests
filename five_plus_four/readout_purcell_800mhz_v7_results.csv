@@ -1,0 +1,7 @@
+Mode,"f (GHz), estimated",Target,"Qc, estimated",Source
+Res0,~7.36,7.3,"~13,000 (11k–15k if the interpolation holds)","Qc interpolated between two reduced scans (8.7k at 46.1 µm, 18.5k at 39.5 µm); f from v6"
+Res1,~7.44,7.4,"~12,400",reduced scan at this exact length
+Res2,7.522,7.5,"10,600","v6, unchanged design"
+Res3,7.593,7.6,"12,600","v6, unchanged design"
+Res4,7.705,7.7,"13,400","v6, unchanged design"
+Filter,~7.52,7.5,Q ≈ 9.5 (≈ 790 MHz bandwidth),v6

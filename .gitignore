@@ -14,3 +14,5 @@ design_status_2026-11-25.md
 *.aedb/ 
 *asol 
 *.pyaedt/
+# HFSS result tables and plots written by the notebooks
+hfss_results/
