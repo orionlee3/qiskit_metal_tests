@@ -15,6 +15,11 @@ ground through two, one each side of the flux-line T:
                 +====== arm, J2 =======+
                                        |
                                        +==<|  claw
+
+On a short gap MIT LL's arrow point on the island claw would run into the
+bar, so there it can be left off (island_claw_point=False): the claw's block
+ends square and the lead runs on from it. On a long gap the lead can widen
+back to the claw's height where it meets the bar (island_bar_taper_um).
           |<-------------- gap_um -------------->|
 
 Cell coordinates are um, with +x pointing from the island to ground and the
@@ -133,6 +138,8 @@ def squid_geometry(
     loop_length_um=5.0,
     metal_margin_um=0.2,
     loop_shift_um=0.0,
+    island_claw_point=True,
+    island_bar_taper_um=0.0,
     name="",
 ):
     """Shapes of one symmetric SQUID with fingers finger_um wide spanning gap_um.
@@ -154,6 +161,11 @@ def squid_geometry(
             this much longer and the island lead this much shorter. At 0 the
             ground bar sits 3 um from the ground edge, a narrow slot with sharp
             corners between the ground claws.
+        island_claw_point: False leaves the arrow point off the island
+            claw's SE, so its block ends square before the lead_width lead;
+            for short gaps, where the point would run into the bar
+        island_bar_taper_um: if > 0, the island lead widens over this length
+            back to the claw's height where it meets the loop's bar
 
     Returns:
         dict: nets {"island", "ground"} as shapely polygons, devices (the
@@ -195,10 +207,24 @@ def squid_geometry(
     bar_i = (round(bar_g[0] - loop_length_um - w, 6), round(bar_g[0] - loop_length_um, 6))
     if bar_i[0] < x_island + lead_start - _EPS:
         raise ValueError(f"{name}: a {gap_um:.2f} um gap is too short for the loop")
+    sx0, sy0, sx1, sy1 = claw["se"].bounds
+    if island_claw_point:
+        island_claw = place(claw["se"], x_island, 0, False)
+    else:
+        # The claw's SE block ending square, without its arrow point: on a
+        # short gap the point runs into the bar, leaving acute notches.
+        island_claw = box(x_island + sx0, sy0, x_island + lead_start, sy1)
+    island_lead = [island_claw, box(x_island + lead_start, -w / 2, bar_i[0], w / 2)]
+    if island_bar_taper_um > 0:
+        # The lead widens back to the claw's height where it meets the bar
+        x_taper_i = round(bar_i[0] - island_bar_taper_um, 6)
+        if x_taper_i < x_island + sx1 - _EPS:
+            raise ValueError(f"{name}: island_bar_taper_um {island_bar_taper_um} um runs into the claw")
+        island_lead.append(Polygon([(x_taper_i, -w / 2), (bar_i[0], sy0),
+                                    (bar_i[0], sy1), (x_taper_i, w / 2)]))
     shapes = {
         "island": [
-            place(claw["se"], x_island, 0, False),
-            box(x_island + lead_start, -w / 2, bar_i[0], w / 2),  # island lead
+            *island_lead,
             box(*bar_i[:1], -y_out, bar_i[1], y_out),
         ],
         "ground": [box(bar_g[0], -ground_claw_y_um - w / 2, bar_g[1], ground_claw_y_um + w / 2)],
@@ -315,7 +341,7 @@ def snap_m1(geom_um):
     return shapely.set_precision(geom_um, M1_GRID_UM)
 
 
-def write_layout_gds(path, top_name, squids, m1_um, chip_size_um):
+def write_layout_gds(path, top_name, squids, m1_um, chip_size_um, bridges=None):
     """GDS of a layout for MIT LL: um units, 2000 dbu/um, origin at the chip
     centre, and no shapes in the top cell (the Valid Shape Check flags them).
 
@@ -326,6 +352,8 @@ def write_layout_gds(path, top_name, squids, m1_um, chip_size_um):
             is placed unrotated at its origin
         m1_um: base metal (shapely, um, already snapped), on QM1 5/0
         chip_size_um: (width, height) of the QChipEdge rectangle (703/0)
+        bridges: (gdstk.Cell, [(x, y, rotation_deg)]): an airbridge cell
+            (airbridges.py) and where to place it, or None
     """
     validate_cell_name(top_name)
     lib = gdstk.Library(unit=1e-6, precision=5e-10)
@@ -339,6 +367,11 @@ def write_layout_gds(path, top_name, squids, m1_um, chip_size_um):
     for cell_name, (origin, cell) in squids.items():
         lib.add(cell)
         top.add(gdstk.Reference(cell, origin=origin))
+    if bridges is not None:
+        cell, sites = bridges
+        lib.add(cell)
+        for x, y, rotation_deg in sites:
+            top.add(gdstk.Reference(cell, origin=(x, y), rotation=math.radians(rotation_deg)))
     # GDSII's own limit; gdstk's default (199) would split the ground plane
     # at new, off-grid vertices
     lib.write_gds(path, max_points=8190)
