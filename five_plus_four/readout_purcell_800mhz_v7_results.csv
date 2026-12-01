@@ -1,7 +1,8 @@
-Mode,"f (GHz), estimated",Target,"Qc, estimated",Source
-Res0,~7.36,7.3,"~13,000 (11k–15k if the interpolation holds)","Qc interpolated between two reduced scans (8.7k at 46.1 µm, 18.5k at 39.5 µm); f from v6"
-Res1,~7.44,7.4,"~12,400",reduced scan at this exact length
-Res2,7.522,7.5,"10,600","v6, unchanged design"
-Res3,7.593,7.6,"12,600","v6, unchanged design"
-Res4,7.705,7.7,"13,400","v6, unchanged design"
-Filter,~7.52,7.5,Q ≈ 9.5 (≈ 790 MHz bandwidth),v6
+Mode,"f (GHz), HFSS",Target (GHz),"Qc, HFSS","kappa/2pi (MHz)","Last-pass change (MHz)",Note
+Res0,7.337,7.3,"16,300",0.45,-2.4,"Q above 11k-15k spec; tee 42.3 um"
+Res1,7.420,7.4,"14,000",0.53,-9.3,in spec
+Res2,7.508,7.5,"9,900",0.76,-8.0,"Q below 11k-15k spec; tee 13.1 um, 10 um gap"
+Res3,7.613,7.6,"12,000",0.64,-11.2,in spec
+Res4,7.708,7.7,"12,200",0.63,-12.0,in spec
+Filter,7.543,7.5,Q ≈ 9.5 (≈ 793 MHz bandwidth),792.5,+10.6,
+"Full v7 layout (with chip-ID corner cutout), HFSS eigenmode, 7 modes from 6 GHz, mixed order, 18 passes. Not converged (0.1 % target): modes still moving 2-12 MHz per pass, so f is uncertain by about ±20-40 MHz and Q by about ±10 %. Next mode is at 13.05 GHz. Mode identities checked by |E| at each claw.",,,,,,
