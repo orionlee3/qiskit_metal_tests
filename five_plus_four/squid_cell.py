@@ -208,6 +208,10 @@ def squid_geometry(
     if bar_i[0] < x_island + lead_start - _EPS:
         raise ValueError(f"{name}: a {gap_um:.2f} um gap is too short for the loop")
     sx0, sy0, sx1, sy1 = claw["se"].bounds
+    # How far the arrow point's slopes reach along the lead's edges: past
+    # this, a notch between the point and whatever the lead meets has the
+    # lead's edge as its bottom (claw frame; MIT LL's point: 3 um)
+    x_point = claw["se"].intersection(box(lead_start, w / 2, sx1, sy1)).bounds[2]
     if island_claw_point:
         island_claw = place(claw["se"], x_island, 0, False)
     else:
@@ -218,8 +222,13 @@ def squid_geometry(
     if island_bar_taper_um > 0:
         # The lead widens back to the claw's height where it meets the bar
         x_taper_i = round(bar_i[0] - island_bar_taper_um, 6)
-        if x_taper_i < x_island + sx1 - _EPS:
-            raise ValueError(f"{name}: island_bar_taper_um {island_bar_taper_um} um runs into the claw")
+        # The 2 um lead between the claw's arrow point and the taper is the
+        # bottom of a notch between their slopes (SE.S.1: 2 um)
+        point = x_island + (x_point if island_claw_point else lead_start)
+        if x_taper_i < point + 2.0 - _EPS:
+            raise ValueError(
+                f"{name}: island_bar_taper_um {island_bar_taper_um} um leaves "
+                f"{x_taper_i - point:.2f} um of lead before the claw (SE.S.1: 2 um)")
         island_lead.append(Polygon([(x_taper_i, -w / 2), (bar_i[0], sy0),
                                     (bar_i[0], sy1), (x_taper_i, w / 2)]))
     shapes = {
@@ -231,10 +240,19 @@ def squid_geometry(
     }
     for s in (-1, 1):
         yc = s * ground_claw_y_um
-        shapes["ground"] += [
-            place(claw["se"], x_ground, yc, True),
-            box(bar_g[1], yc - w / 2, x_ground - lead_start, yc + w / 2),
-        ]
+        claw_se = place(claw["se"], x_ground, yc, True)
+        lead = box(bar_g[1], yc - w / 2, x_ground - lead_start, yc + w / 2)
+        shapes["ground"] += [claw_se, lead]
+        # With the loop shifted, the lead runs on from the bar for less than
+        # 2 um before the claw's arrow point: on the loop side, the bar and the
+        # point's slope face each other across that short lead, a notch
+        # narrower than SE.S.1's 2 um. Fill it square, from the bar to the
+        # claw's block, out to the block's edge on the loop side: a slope
+        # from the bar to the block's corner would leave an acute notch.
+        if 0 < x_ground - x_point - bar_g[1] < 2.0 - _EPS:
+            y_lead, y_block = yc - s * w / 2, yc - s * sy1
+            shapes["ground"].append(box(bar_g[1], min(y_lead, y_block),
+                                        x_ground - lead_start, max(y_lead, y_block)))
 
     x_taper = round(bar_i[1] + lead_a, 6)
     x_finger = round(x_taper + taper_length_um, 6)
@@ -383,6 +401,67 @@ def _min_width_ok(geom, width):
     return geom.difference(opened).area < 1e-6
 
 
+def _narrowest_notch(geom):
+    """Smallest space between two non-adjacent edges of one polygon of geom
+    that face each other across the space outside it (a notch, or a gap
+    inside a ring), as a DRC space/notch check measures it. inf if none.
+
+    A closing (grow then shrink) misses notches whose walls are not parallel:
+    a square closing fills the notch between a vertical and a 45 degree wall
+    only as far as where they would meet, so a flat-bottomed notch between
+    them passes however narrow its bottom is."""
+    from shapely.geometry import LineString
+    from shapely.geometry.polygon import orient
+    from shapely.ops import nearest_points
+
+    best = math.inf
+    for g in getattr(geom, "geoms", [geom]):
+        g = orient(g, 1.0)  # exterior CCW, holes CW: (dy, -dx) points out of the metal
+        for ring in [g.exterior, *g.interiors]:
+            pts = list(ring.coords)[:-1]
+            n = len(pts)
+            edges = [(pts[i], pts[(i + 1) % n]) for i in range(n)]
+            normals = [(q[1] - p[1], p[0] - q[0]) for p, q in edges]
+            lines = [LineString(e) for e in edges]
+            for i in range(n):
+                for j in range(i + 2, n):
+                    if i == 0 and j == n - 1:
+                        continue  # adjacent through the ring's start
+                    d = lines[i].distance(lines[j])
+                    if d >= best or d < _EPS:
+                        continue
+                    a, b = nearest_points(lines[i], lines[j])
+                    v = (b.x - a.x, b.y - a.y)
+                    (ni, nj) = normals[i], normals[j]
+                    # each edge has the other in front of it, across the space
+                    if ni[0] * v[0] + ni[1] * v[1] > 1e-9 and nj[0] * v[0] + nj[1] * v[1] < -1e-9:
+                        best = d
+    return best
+
+
+def _sharpest_notch_deg(geom):
+    """Smallest angle, in degrees, of space between two adjacent edges of
+    geom at a concave corner (a wedge of space a notch check flags below 90
+    degrees, where the edges come closer than any spacing). 180 if none."""
+    from shapely.geometry.polygon import orient
+
+    best = 180.0
+    for g in getattr(geom, "geoms", [geom]):
+        g = orient(g, 1.0)  # exterior CCW, holes CW: concave corners turn clockwise
+        for ring in [g.exterior, *g.interiors]:
+            pts = list(ring.coords)[:-1]
+            n = len(pts)
+            for i in range(n):
+                (ax, ay), (bx, by), (cx, cy) = pts[i - 1], pts[i], pts[(i + 1) % n]
+                u, v = (bx - ax, by - ay), (cx - bx, cy - by)
+                cross = u[0] * v[1] - u[1] * v[0]
+                if cross >= -1e-12:
+                    continue  # convex or straight
+                turn = math.degrees(math.atan2(-cross, u[0] * v[0] + u[1] * v[1]))
+                best = min(best, 180.0 - turn)
+    return best
+
+
 def _vertices(geom):
     geoms = getattr(geom, "geoms", [geom])
     for g in geoms:
@@ -465,6 +544,10 @@ def sqp_drc(squid, m1):
         notch = max((p.area for p in getattr(closed.difference(g), "geoms", [closed.difference(g)])),
                     default=0.0)
         check("SE.S.1", notch < 1e-3, f"{net} SE notches >= 2 um (largest gap filled {notch:.4f} um^2)")
+        d = _narrowest_notch(g)
+        check("SE.S.1", d >= 2.0 - _EPS, f"{net} SE notch, edge to edge, {d:.3f} um")
+        a = _sharpest_notch_deg(g)
+        check("SE.S.1", a >= 90.0 - 1e-6, f"{net} SE notch corners >= 90 degrees ({a:.1f})")
 
     # Contacts and SE-to-metal spacing
     for net, g in squid["nets"].items():
